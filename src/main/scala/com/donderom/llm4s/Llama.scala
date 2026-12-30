@@ -19,7 +19,7 @@ object Llama:
   type LoraAdapter = Ptr[Any]
 
   enum VocabType:
-    case NONE, SPM, BPE, WPM, UGM, RWKV, PLAMO2
+    case NONE, SPM, BPE, WPM, UGM, RWKV, PLAMO2, TEST, PLAMO3
 
   given Transform[VocabType, CInt](VocabType.fromOrdinal, _.ordinal)
 
@@ -110,6 +110,7 @@ object Llama:
     case MOSTLY_NVFP4 extends Ftype(39)
     case MOSTLY_Q1_0 extends Ftype(40)
     case MOSTLY_Q2_0 extends Ftype(41)
+    case MOSTLY_F8_E4M3 extends Ftype(42)
     case GUESSED extends Ftype(1024)
 
   given Transform[Ftype, CInt](
@@ -151,6 +152,7 @@ object Llama:
       case Ftype.MOSTLY_Q1_0.code      => Ftype.MOSTLY_Q1_0
       case Ftype.MOSTLY_Q2_0.code      => Ftype.MOSTLY_Q2_0
       case Ftype.GUESSED.code          => Ftype.GUESSED
+      case Ftype.MOSTLY_F8_E4M3.code   => Ftype.MOSTLY_F8_E4M3
     ,
     _.code
   )
@@ -227,10 +229,30 @@ object Llama:
 
   given Transform[SplitMode, CInt](SplitMode.fromOrdinal, _.ordinal)
 
-  enum LoadMode:
-    case NONE, MMAP, MLOCK, MMAP_MLOCK, DIRECT_TO
+  enum LoadMode(val code: CInt):
+    case AUTO extends LoadMode(-1)
+    case NONE extends LoadMode(0)
+    case MMAP extends LoadMode(1)
+    case MLOCK extends LoadMode(2)
+    case MMAP_MLOCK extends LoadMode(3)
+    case DIRECT_TO extends LoadMode(4)
 
-  given Transform[LoadMode, CInt](LoadMode.fromOrdinal, _.ordinal)
+  given Transform[LoadMode, CInt](
+    _ match
+      case LoadMode.AUTO.code       => LoadMode.AUTO
+      case LoadMode.NONE.code       => LoadMode.NONE
+      case LoadMode.MMAP.code       => LoadMode.MMAP
+      case LoadMode.MLOCK.code      => LoadMode.MLOCK
+      case LoadMode.MMAP_MLOCK.code => LoadMode.MMAP_MLOCK
+      case LoadMode.DIRECT_TO.code  => LoadMode.DIRECT_TO
+    ,
+    _.code
+  )
+
+  enum LazyMode:
+    case OFF, AUTO, ON
+
+  given Transform[LazyMode, CInt](LazyMode.fromOrdinal, _.ordinal)
 
   enum ContextType:
     case DEFAULT, MTP
@@ -317,6 +339,8 @@ object Llama:
       split_mode: SplitMode, // how to split the model across multiple GPUs
       load_mode: LoadMode, // how to load the model
 
+      lazy_mode: LazyMode, // on-demand reading of tensors marked by the arch
+
       // the GPU that is used for the entire model when split_mode is LLAMA_SPLIT_MODE_NONE
       main_gpu: CInt,
 
@@ -331,12 +355,12 @@ object Llama:
       kv_overrides: Ptr[ModelKvOverride],
 
       // Keep the booleans together to avoid misalignment during copy-by-value
-      vocab_only: CBool, // only load the vocabulary, no weights
-      check_tensors: CBool, // validate model tensor data
+      vocab_only: CBool,      // only load the vocabulary, no weights
+      check_tensors: CBool,   // validate model tensor data
       use_extra_bufts: CBool, // use extra buffer types (used for weight repacking)
-      no_host: CBool, // bypass host buffer allowing extra buffers to be used
-      no_alloc: CBool, // only load metadata and simulate memory allocations
-      load_mtp: CBool // whether to load MTP layers
+      no_host: CBool,         // bypass host buffer allowing extra buffers to be used
+      no_alloc: CBool,        // only load metadata and simulate memory allocations
+      load_mtp: CBool         // whether to load MTP layers
   ) derives Struct
 
   final case class SamplerSeqConfig(
@@ -380,7 +404,8 @@ object Llama:
     case NVFP4 extends GgmlType(40)
     case Q1_0 extends GgmlType(41)
     case Q2_0 extends GgmlType(42)
-    case COUNT extends GgmlType(43)
+    case F8_E4M3 extends GgmlType(43)
+    case COUNT extends GgmlType(44)
 
   given Transform[GgmlType, CInt](
     _ match
@@ -419,35 +444,36 @@ object Llama:
       case GgmlType.NVFP4.code   => GgmlType.NVFP4
       case GgmlType.Q1_0.code    => GgmlType.Q1_0
       case GgmlType.Q2_0.code    => GgmlType.Q2_0
+      case GgmlType.F8_E4M3.code => GgmlType.F8_E4M3
       case GgmlType.COUNT.code   => GgmlType.COUNT
     ,
     _.code
   )
 
   final case class ContextParams(
-      n_ctx: CInt, // text context, 0 = from model
-      n_batch: CInt, // logical maximum batch size that can be submitted to llama_decode
-      n_ubatch: CInt, // physical maximum batch size
-      n_seq_max: CInt, // max number of sequences (i.e. distinct states for recurrent models)
-      n_rs_seq: CInt, // // number of recurrent-state snapshots per seq for rollback (0 = no rollback) [EXPERIMENTAL]
-      n_outputs_max: CInt, // max outputs in a ubatch (0 = n_batch)
-      n_threads: CInt, // number of threads to use for generation
-      n_threads_batch: CInt, // number of threads to use for batch processing
+      n_ctx: CInt,                 // text context, 0 = from model
+      n_batch: CInt,               // logical maximum batch size that can be submitted to llama_decode
+      n_ubatch: CInt,              // physical maximum batch size
+      n_seq_max: CInt,             // max number of sequences (i.e. distinct states for recurrent models)
+      n_rs_seq: CInt,              // number of recurrent-state snapshots per seq for rollback (0 = no rollback) [EXPERIMENTAL]
+      n_outputs_max: CInt,         // max outputs in a ubatch (0 = n_batch)
+      n_outputs_max_per_seq: CInt, // max outputs in a ubatch (0 = n_batch)
+      n_threads: CInt,             // number of threads to use for generation
+      n_threads_batch: CInt,       // number of threads to use for batch processing
 
-      ctx_type: ContextType, // set the context type (e.g. MTP)
-      rope_scaling_type: RopeScalingType, // RoPE scaling type, from `enum llama_rope_scaling_type`
-      pooling_type: PoolingType, // whether to pool (sum) embedding results by sequence id
-      attention_type: AttentionType, // attention type to use for embeddings
+      ctx_type: ContextType,                    // set the context type (e.g. MTP)
+      rope_scaling_type: RopeScalingType,       // RoPE scaling type, from `enum llama_rope_scaling_type`
+      pooling_type: PoolingType,                // whether to pool (sum) embedding results by sequence id
+      attention_type: AttentionType,            // attention type to use for embeddings
       flash_attention_type: FlashAttentionType, // when to enable Flash Attention
 
-      rope_freq_base: CFloat, // RoPE base frequency, 0 = from model
-      rope_freq_scale: CFloat, // RoPE frequency scaling factor, 0 = from model
-      yarn_ext_factor: CFloat, // YaRN extrapolation mix factor, negative = from model
+      rope_freq_base: CFloat,   // RoPE base frequency, 0 = from model
+      rope_freq_scale: CFloat,  // RoPE frequency scaling factor, 0 = from model
+      yarn_ext_factor: CFloat,  // YaRN extrapolation mix factor, negative = from model
       yarn_attn_factor: CFloat, // YaRN magnitude scaling factor
-      yarn_beta_fast: CFloat, // YaRN low correction dim
-      yarn_beta_slow: CFloat, // YaRN high correction dim
-      yarn_orig_ctx: CInt, // YaRN original context size
-      defrag_thold: CFloat, // [DEPRECATED] defragment the KV cache if holes/size > thold, <= 0 disabled (default)
+      yarn_beta_fast: CFloat,   // YaRN low correction dim
+      yarn_beta_slow: CFloat,   // YaRN high correction dim
+      yarn_orig_ctx: CInt,      // YaRN original context size
 
       // Callbacks are not supported yet
       cb_eval: Ptr[Any],
@@ -457,15 +483,18 @@ object Llama:
       type_k: GgmlType,
       type_v: GgmlType,
 
+      moe_cache_size: SizeT,       // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
+      moe_cache_cpu_share: CFloat, // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+
       // Callbacks are not supported yet
       abort_callback: Ptr[Any],
       abort_callback_data: Ptr[Any],
 
       // Booleans
-      embeddings: CBool, // if true, extract embeddings (together with logits)
+      embeddings: CBool,  // if true, extract embeddings (together with logits)
       offload_kqv: CBool, // offload the KQV ops (including the KV cache) to GPU
-      no_perf: CBool, // measure performance timings
-      op_offload: CBool, // offload host tensor operations to device
+      no_perf: CBool,     // measure performance timings
+      op_offload: CBool,  // offload host tensor operations to device
       // use full-size SWA cache (https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
       // NOTE: setting to false when n_seq_max > 1 can cause bad performance in some cases
       //       ref: https://github.com/ggml-org/llama.cpp/pull/13845#issuecomment-2924800573
@@ -474,11 +503,16 @@ object Llama:
       // try to disable when n_seq_max > 1 for improved performance when the sequences do not share a large prefix
       // ref: https://github.com/ggml-org/llama.cpp/pull/14363
       kv_unified: CBool,
+
       // [EXPERIMENTAL]
       // backend sampler chain configuration (make sure the caller keeps the sampler chains alive)
       // note: the samplers must be sampler chains (i.e. use llama_sampler_chain_init)
       samplers: Ptr[SamplerSeqConfig],
-      n_samplers: SizeT
+      n_samplers: SizeT,
+
+      // a source/target/parent context
+      // can be utilized in various ways, for example by sharing results or llama_memory between 2 contexts
+      ctx_other: Ctx
   ) derives Struct
 
   final case class ModelTensorOverride(pattern: Ptr[CChar], `type`: GgmlType)
@@ -490,20 +524,21 @@ object Llama:
   )
 
   final case class ModelQuantizeParams(
-      nthread: CInt, // number of threads to use for quantizing, if <=0 will use std::thread::hardware_concurrency()
-      ftype: Ftype, // quantize to this llama_ftype
-      output_tensor_type: GgmlType, // output tensor type
-      token_embedding_type: GgmlType, // token embeddings tensor type
-      allow_requantize: CBool, // allow quantizing non-f32/f16 tensors
-      quantize_output_tensor: CBool, // quantize output.weight
-      only_copy: CBool, // only copy tensors - ftype, allow_requantize and quantize_output_tensor are ignored
-      pure: CBool, // quantize all tensors to the default type
-      keep_split: CBool, // quantize to the same number of shards
-      dry_run: CBool, // calculate and show the final quantization size without performing quantization
-      imatrix: Ptr[ModelImatrixData], // pointer to importance matrix data
-      kv_overrides: Ptr[ModelKvOverride], // pointer to kv overrides
+      nthread: CInt,                          // number of threads to use for quantizing, if <=0 will use std::thread::hardware_concurrency()
+      ftype: Ftype,                           // quantize to this llama_ftype
+      output_tensor_type: GgmlType,           // output tensor type
+      token_embedding_type: GgmlType,         // token embeddings tensor type
+      allow_requantize: CBool,                // allow quantizing non-f32/f16 tensors
+      quantize_output_tensor: CBool,          // quantize output.weight
+      only_copy: CBool,                       // only copy tensors - ftype, allow_requantize and quantize_output_tensor are ignored
+      pure: CBool,                            // quantize all tensors to the default type
+      keep_split: CBool,                      // quantize to the same number of shards
+      dry_run: CBool,                         // calculate and show the final quantization size without performing quantization
+      imatrix: Ptr[ModelImatrixData],         // pointer to importance matrix data
+      kv_overrides: Ptr[ModelKvOverride],     // pointer to kv overrides
       tt_overrides: Ptr[ModelTensorOverride], // pointer to tensor overrides
-      prune_layers: Ptr[CInt] // pointer to layer indices to prune
+      prune_layers: Ptr[CInt],                // pointer to layer indices to prune
+      max_buf_size: SizeT                     // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
   ) derives Struct
 
   enum NumaStrategy:
@@ -523,6 +558,8 @@ object Llama:
 
 trait Llama derives FSet:
   import Llama.*
+
+  def llama_version(): Ptr[CChar]
 
   def llama_load_mode_name(load_mode: LoadMode): Ptr[CChar]
   def llama_load_mode_from_str(str: Ptr[CChar]): LoadMode
@@ -597,6 +634,7 @@ trait Llama derives FSet:
   def llama_model_n_embd_inp(model: Model): CInt
   def llama_model_n_embd_out(model: Model): CInt
   def llama_model_n_layer(model: Model): CInt
+  def llama_model_n_layer_nextn(model: Model): CInt
   def llama_model_n_head(model: Model): CInt
   def llama_model_n_head_kv(model: Model): CInt
   def llama_model_n_swa(model: Model): CInt
@@ -648,6 +686,9 @@ trait Llama derives FSet:
   // Get a string describing the model type
   def llama_model_desc(model: Model, buf: Ptr[CChar], buf_size: SizeT): CInt
 
+  // Get the model file type (quantization), e.g. LLAMA_FTYPE_MOSTLY_Q8_0
+  def llama_model_ftype(model: Model): Ftype
+
   // Returns the total size of all the tensors in the model in bytes
   def llama_model_size(model: Model): CInt
 
@@ -685,6 +726,20 @@ trait Llama derives FSet:
   ): CInt
 
   //
+  // NextX / speculative draft model queries
+  //
+
+  // DFlash2 selector: number of candidate tokens the draft keeps per block position from its logits
+  // (the packed lattice also holds the top_k x top_k pairwise transition scores); 0 if the model has no selector head
+  def llama_model_dflash_selector_top_k(model: Model): CInt
+
+  // returns pointer to the target-model layer indices
+  def llama_model_target_layer_ids(model: Model): CInt
+
+  // returns the number of extracted layers from target model
+  def llama_model_target_layer_ids_n(model: Model): CInt
+
+  //
   // Adapters
   //
 
@@ -719,6 +774,10 @@ trait Llama derives FSet:
       buf: Ptr[CChar],
       buf_size: SizeT
   ): CInt
+
+  // Manually free a LoRA adapter
+  // NOTE: loaded adapters that are not manually freed will be freed when the associated model is deleted
+  def llama_adapter_lora_free(adapter: LoraAdapter): Unit
 
   // Get the invocation tokens if the current lora is an alora
   def llama_adapter_get_alora_n_invocation_tokens(adapter: LoraAdapter): CInt
@@ -776,7 +835,7 @@ trait Llama derives FSet:
   ): Unit
 
   // Removes all tokens that do not belong to the specified sequence
-  def llama_memory_seq_keep(ctx: Ctx, seq_id: SeqId): Unit
+  def llama_memory_seq_keep(mem: Memory, seq_id: SeqId): Unit
 
   // Adds relative position "delta" to all tokens that belong to the specified sequence and have positions in [p0, p1)
   // p0 < 0 : [0,  p1]
@@ -881,9 +940,8 @@ trait Llama derives FSet:
   // If set to true, the model will only attend to the past tokens
   def llama_set_causal_attn(ctx: Ctx, causal_attn: CBool): Unit
 
-  // Set whether the model is in warmup mode or not
-  // If true, all model tensors are activated during llama_decode() to load and cache their weights.
-  def llama_set_warmup(ctx: Ctx, warmup: CBool): Unit
+  // Returns whether the context is currently using causal attention
+  def llama_get_causal_attn(ctx: Ctx): CBool
 
   // Set abort callback
   def llama_set_abort_callback(
@@ -932,6 +990,96 @@ trait Llama derives FSet:
   def llama_get_embeddings_seq(ctx: Ctx, seq_id: SeqId): Ptr[Float]
 
   //
+  // NextN / speculative decoding API
+  //
+
+  // Set whether the context outputs nextn embeddings or not
+  // If masked == true,  output the embeddings only for the tokens with batch.logits != 0
+  // If masked == false, output the embeddings for all tokens in the batch regardless of batch.logits
+  def llama_set_embeddings_nextn(ctx: Ctx, value: CBool, masked: CBool): Unit
+
+  // Select which appended NextN block the DECODER_MTP graph runs (offset past
+  // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to
+  // chain multiple trained NextN heads. Default 0 (first head).
+  def llama_set_nextn_layer_offset(ctx: Ctx, offset: CInt): Unit
+
+  // Get all nextn embeddings, mirroring llama_get_embeddings()
+  def llama_get_embeddings_nextn(ctx: Ctx): Ptr[CFloat]
+
+  // Get the nextn embeddings for the ith token, mirroring llama_get_embeddings_ith()
+  def llama_get_embeddings_nextn_ith(ctx: Ctx, i: CInt): Ptr[CFloat]
+
+  // Set whether the context outputs the input embeddings of a specific layer
+  def llama_set_embeddings_layer_inp(ctx: Ctx, lid: CInt, value: CBool): Unit
+
+  // Get the input embeddings of a specific layer, mirroring llama_get_embeddings()
+  def llama_get_embeddings_layer_inp(ctx: Ctx, lid: CInt): Ptr[CFloat]
+
+  // Write the enabled layer inputs to a device buffer [n_layer_inp*n_embd, n_batch] instead of host memory.
+  // Row r holds the token at batch index r, layers in ascending layer id order.
+  def llama_set_embeddings_layer_inp_dev(ctx: Ctx, value: CBool): Unit
+
+  // Whether decode accepts entries added with llama_batch_ext_add_embd_row()
+  // (needs a DFlash/DSpark decoder context whose ctx_other has a layer input device buffer).
+  def llama_supports_embd_row(ctx: Ctx): CBool
+
+  // Write the unmasked h_nextn rows (see llama_set_embeddings_nextn) of each decode to a device buffer
+  // [n_embd_out, n_batch + n_seq_max] instead of host memory: row r < n_batch is the token at batch index r of the last decode,
+  // row n_batch + s is free for the caller, e.g. for seq s (see llama_set_embeddings_nextn_rows()).
+  // Returns false if the buffer cannot be used, the rows are then extracted to host memory.
+  def llama_set_embeddings_nextn_dev(ctx: Ctx, value: CBool): CBool
+
+  // Copy rows of the h_nextn device buffer to or from host memory, ordered after the last decode and its readers
+  def llama_get_embeddings_nextn_rows(
+      ctx: Ctx,
+      row0: CInt,
+      n_rows: CInt,
+      out: Ptr[CFloat]
+  ): CBool
+  def llama_set_embeddings_nextn_rows(
+      ctx: Ctx,
+      row0: CInt,
+      n_rows: CInt,
+      data: Ptr[CFloat]
+  ): CBool
+
+  // Read the state rows of batches (see llama_batch_ext_set_embd_state_row()) from the h_nextn device buffer of ctx_src.
+  // Returns whether decode accepts batches with state rows.
+  def llama_set_ctx_state_src(ctx: Ctx, ctx_src: Ctx): CBool
+
+  // The paired context (llama_context_params::ctx_other), e.g. the target context of a draft context; may be nullptr
+  def llama_get_ctx_other(ctx: Ctx): Ctx
+
+  //
+  // backend sampling API [EXPERIMENTAL]
+  // note: use only if the llama_context was created with at least one llama_sampler_seq_config
+  //
+
+  // Get the backend sampled token for the ith token.
+  // With multiple outputs, sampler state advances when the token is accepted,
+  // not when it is read through this function.
+  // When accepting multiple outputs, accept a contiguous prefix in output order.
+  // Returns LLAMA_TOKEN_NULL if no token was sampled.
+  def llama_get_sampled_token_ith(ctx: Ctx, i: CInt): Token
+
+  // Get the backend sampled probabilities for the ith token
+  // The index matches llama_get_sampled_token_ith().
+  // Returns NULL if no probabilities were generated.
+  def llama_get_sampled_probs_ith(ctx: Ctx, i: CInt): Ptr[CFloat]
+  def llama_get_sampled_probs_count_ith(ctx: Ctx, i: CInt): CInt
+
+  // Get the backend sampled logits for the ith token
+  // Returns NULL if no logits were sampled.
+  def llama_get_sampled_logits_ith(ctx: Ctx, i: CInt): Ptr[CFloat]
+  def llama_get_sampled_logits_count_ith(ctx: Ctx, i: CInt): CInt
+
+  // Get the backend sampled candidates (token ids) for the ith token
+  // These are needed to map probability/logit indices to vocab token ids.
+  // Returns NULL if no candidates were sampled.
+  def llama_get_sampled_candidates_ith(ctx: Ctx, i: CInt): Ptr[Token]
+  def llama_get_sampled_candidates_count_ith(ctx: Ctx, i: CInt): CInt
+
+  //
   // Vocab
   //
 
@@ -959,6 +1107,11 @@ trait Llama derives FSet:
   def llama_vocab_get_add_bos(vocab: Vocab): CBool
   def llama_vocab_get_add_eos(vocab: Vocab): CBool
   def llama_vocab_get_add_sep(vocab: Vocab): CBool
+
+  def llama_vocab_get_suppress_tokens(
+      vocab: Vocab,
+      n_suppress_tokens: Ptr[CInt]
+  ): Ptr[Token]
 
   def llama_vocab_fim_pre(vocab: Vocab): Token
   def llama_vocab_fim_suf(vocab: Vocab): Token
@@ -1062,6 +1215,7 @@ trait Llama derives FSet:
   ): Unit
   def llama_sampler_reset(sampler: Sampler): Unit
   def llama_sampler_clone(sampler: Sampler): Sampler
+  def llama_sampler_copy(src: Sampler, dst: Sampler): Unit
   // important: do not free if the sampler has been added to a llama_sampler_chain (via llama_sampler_chain_add)
   def llama_sampler_free(sampler: Sampler): Unit
 

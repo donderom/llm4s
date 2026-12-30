@@ -3,7 +3,13 @@ package com.donderom.llm4s
 import java.nio.file.{Files, Path}
 
 import LlmError.ConfigError
-import Llama.{FlashAttentionType, LoadMode, NumaStrategy, RopeScalingType}
+import Llama.{
+  FlashAttentionType,
+  LazyMode,
+  LoadMode,
+  NumaStrategy,
+  RopeScalingType
+}
 
 object Default:
   lazy val threads = Runtime.getRuntime.availableProcessors
@@ -64,14 +70,18 @@ object GpuLayers extends Validation[GpuLayers]:
   *   GPU that is used for the entire model when split_mode is
   *   LLAMA_SPLIT_MODE_NONE. Defaults to 0.
   * @param loadMode
-  *   model [[Llama.LoadMode]]. Defaults to MMAP.
+  *   how to load the model [[Llama.LoadMode]]. Defaults to AUTO.
+  * @param lozyMode
+  *   on-demand reading of tensors marked by the arch [[Llama.LazyMode]].
+  *   Defaults to OFF.
   * @param numa
   *   [[Llama.NumaStrategy]] optimization. Defaults to disabled.
   */
 final case class ModelParams(
     gpuLayers: GpuLayers = GpuLayers.Auto,
     mainGpu: Int = 0,
-    loadMode: LoadMode = LoadMode.MMAP,
+    loadMode: LoadMode = LoadMode.AUTO,
+    lazyMode: LazyMode = LazyMode.OFF,
     numa: NumaStrategy = NumaStrategy.DISABLED
 )
 

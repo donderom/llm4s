@@ -16,7 +16,7 @@
 Add `llm4s` to your `build.sbt`:
 
 ```scala
-libraryDependencies += "com.donderom" %% "llm4s" % "0.22.0-b10273"
+libraryDependencies += "com.donderom" %% "llm4s" % "1.0.0"
 ```
 
 For JDK 17 add `.jvmopts` file in the project root:
@@ -97,7 +97,7 @@ llm.close()
 //> using jvm adoptium:17
 //> using java-opt --add-modules=jdk.incubator.foreign
 //> using java-opt --enable-native-access=ALL-UNNAMED
-//> using dep com.donderom::llm4s:0.22.0-b10273
+//> using dep com.donderom::llm4s:1.0.0
 
 import com.donderom.llm4s.Llm
 import java.nio.file.Paths
@@ -126,7 +126,7 @@ scala-cli Run.scala
 //> using jvm adoptium:17
 //> using java-opt --add-modules=jdk.incubator.foreign
 //> using java-opt --enable-native-access=ALL-UNNAMED
-//> using dep com.donderom::llm4s:0.22.0-b10273
+//> using dep com.donderom::llm4s:1.0.0
 
 import com.donderom.llm4s.{ContextParams, FlashAttention, Llm, LlmParams}
 import java.nio.file.Paths
@@ -157,7 +157,7 @@ scala-cli Run.scala
 //> using jvm adoptium:17
 //> using java-opt --add-modules=jdk.incubator.foreign
 //> using java-opt --enable-native-access=ALL-UNNAMED
-//> using dep com.donderom::llm4s:0.22.0-b10273
+//> using dep com.donderom::llm4s:1.0.0
 
 import com.donderom.llm4s.{ContextParams, FlashAttention, Llm, LlmParams, Sampling}
 import java.nio.file.Paths
@@ -189,6 +189,6 @@ Apart from the model path, the examples above differ in what configuration param
 
 There are three entry points for configuring the model:
 
-* [ModelParams](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/ModelParams.html) are passed once when an [Llm](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/Llm$.html#apply-fffffa5f) is instantiated
-* [LlmParams](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/LlmParams.html) containing most of parameters which are optionally passed to every [generation](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/Llm.html#generate-b08) along with the prompt
-* [EmbeddingParams](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/EmbeddingParams.html) are used for generating [embeddings](https://javadoc.io/static/com.donderom/llm4s_3/0.22.1-b10273/com/donderom/llm4s/Llm.html#embeddings-9de)
+* [ModelParams](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/ModelParams.html) are passed once when an [Llm](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/Llm$.html#apply-fffffa5f) is instantiated
+* [LlmParams](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/LlmParams.html) containing most of parameters which are optionally passed to every [generation](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/Llm.html#generate-b08) along with the prompt
+* [EmbeddingParams](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/EmbeddingParams.html) are used for generating [embeddings](https://javadoc.io/static/com.donderom/llm4s_3/1.0.0/com/donderom/llm4s/Llm.html#embeddings-9de)
