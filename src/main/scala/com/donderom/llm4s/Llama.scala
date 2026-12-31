@@ -112,6 +112,7 @@ object Llama:
     case MOSTLY_Q1_0 extends Ftype(40)
     case MOSTLY_Q2_0 extends Ftype(41)
     case MOSTLY_F8_E4M3 extends Ftype(42)
+    case MOSTLY_PTQ1_0 extends Ftype(143)
     case GUESSED extends Ftype(1024)
 
   given Transform[Ftype, CInt](
@@ -152,8 +153,9 @@ object Llama:
       case Ftype.MOSTLY_NVFP4.code     => Ftype.MOSTLY_NVFP4
       case Ftype.MOSTLY_Q1_0.code      => Ftype.MOSTLY_Q1_0
       case Ftype.MOSTLY_Q2_0.code      => Ftype.MOSTLY_Q2_0
-      case Ftype.GUESSED.code          => Ftype.GUESSED
       case Ftype.MOSTLY_F8_E4M3.code   => Ftype.MOSTLY_F8_E4M3
+      case Ftype.MOSTLY_PTQ1_0.code    => Ftype.MOSTLY_PTQ1_0
+      case Ftype.GUESSED.code          => Ftype.GUESSED
     ,
     _.code
   )
@@ -671,6 +673,7 @@ trait Llama derives FSet:
   def llama_model_n_embd_out(model: Model): CInt
   def llama_model_n_layer(model: Model): CInt
   def llama_model_n_layer_nextn(model: Model): CInt
+  def llama_model_n_layer_swa(model: Model): CInt
   def llama_model_n_head(model: Model): CInt
   def llama_model_n_head_kv(model: Model): CInt
   def llama_model_n_swa(model: Model): CInt
