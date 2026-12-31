@@ -15,6 +15,7 @@ object Llama:
   type Ctx = Ptr[Any]
   type Sampler = Ptr[Any]
   type Memory = Ptr[Any]
+  type BatchExt = Ptr[Any]
 
   type LoraAdapter = Ptr[Any]
 
@@ -259,6 +260,24 @@ object Llama:
 
   given Transform[ContextType, CInt](ContextType.fromOrdinal, _.ordinal)
 
+  enum DflashVariant(val code: CInt):
+    case NONE extends DflashVariant(-1)
+    case DFLASH extends DflashVariant(0)
+    case DFLASH2 extends DflashVariant(1)
+    case DSPARK extends DflashVariant(2)
+    case LILICORR extends DflashVariant(3)
+
+  given Transform[DflashVariant, CInt](
+    _ match
+      case DflashVariant.NONE.code     => DflashVariant.NONE
+      case DflashVariant.DFLASH.code   => DflashVariant.DFLASH
+      case DflashVariant.DFLASH2.code  => DflashVariant.DFLASH2
+      case DflashVariant.DSPARK.code   => DflashVariant.DSPARK
+      case DflashVariant.LILICORR.code => DflashVariant.LILICORR
+    ,
+    _.code
+  )
+
   final case class TokenData(id: Token, logit: CFloat, p: CFloat) derives Struct
 
   final case class TokenDataArray(
@@ -326,6 +345,11 @@ object Llama:
     ModelMetaKey.fromOrdinal,
     _.ordinal
   )
+
+  enum ProcessType:
+    case ENCODE, DECODE
+
+  given Transform[ProcessType, CInt](ProcessType.fromOrdinal, _.ordinal)
 
   final case class ModelParams(
       // NULL-terminated list of devices to use for offloading (if NULL, all available devices are used)
@@ -538,7 +562,16 @@ object Llama:
       kv_overrides: Ptr[ModelKvOverride], // pointer to kv overrides
       tt_overrides: Ptr[ModelTensorOverride], // pointer to tensor overrides
       prune_layers: Ptr[CInt], // pointer to layer indices to prune
-      max_buf_size: SizeT // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
+      max_buf_size: SizeT, // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
+      activations: Ptr[ModelImatrixData], // pointer to activations data
+      statistics: Ptr[ModelImatrixData], // pointer to statistics data
+      stats_schema: Ptr[Ptr[CChar]], // pointer to statistics schema names
+      target_bpw: CFloat, // target bits per weight (bpw)
+      target_size: CInt, // target file size in bytes
+      state_file: Ptr[CChar], // pointer to bpw state file
+      target_exclude: Ptr[GgmlType], // pointer to excluded GGML_TYPEs
+      abort_callback: Ptr[Any], // callback to abort quantization,
+      abort_callback_data: Ptr[Any] // pointer to user data for abort_callback
   ) derives Struct
 
   enum NumaStrategy:
@@ -555,6 +588,9 @@ object Llama:
 
   enum FitStatus:
     case SUCCESS, FAILURE, ERROR
+
+  final case class Embd(data: Ptr[CFloat], n_rows: SizeT, n_embd: SizeT)
+      derives Struct
 
 trait Llama derives FSet:
   import Llama.*
@@ -683,6 +719,16 @@ trait Llama derives FSet:
       buf_size: SizeT
   ): CInt
 
+  // Get the number of elements, or -1 if there is no such array
+  def llama_model_meta_arr_n(model: Model, key: Ptr[CChar]): CInt
+
+  // Get element i, owned by the model; nullptr if not found
+  def llama_model_meta_arr_str(
+      model: Model,
+      key: Ptr[CChar],
+      i: CInt
+  ): Ptr[CChar]
+
   // Get a string describing the model type
   def llama_model_desc(model: Model, buf: Ptr[CChar], buf_size: SizeT): CInt
 
@@ -728,6 +774,8 @@ trait Llama derives FSet:
   //
   // NextX / speculative draft model queries
   //
+
+  def llama_model_dflash_variant(modle: Model): DflashVariant
 
   // DFlash2 selector: number of candidate tokens the draft keeps per block position from its logits
   // (the packed lattice also holds the top_k x top_k pairwise transition scores); 0 if the model has no selector head
@@ -917,6 +965,91 @@ trait Llama derives FSet:
   //   -1 - invalid input batch
   // < -1 - fatal error (processed ubatches will remain in the context's memory)
   def llama_decode(ctx: Ctx, batch: Batch): CInt
+
+  def llama_batch_ext_init(ctx: Ctx): BatchExt
+  def llama_batch_ext_free(batch: BatchExt): Unit
+  def llama_batch_ext_clear(batch: BatchExt): Unit
+
+  // Add an input token to the batch, with default values:
+  //     id = LLAMA_TOKEN_NULL
+  //     embd = nullptr
+  //     pos = not set, the caller must set it with llama_batch_ext_set_pos()
+  // Returns the batch index (>= 0)
+  // On error:
+  //     -1: batch is full
+  //     -2: token is invalid (id == LLAMA_TOKEN_NULL or invalid embd)
+  //     -3: invalid sequence id
+  def llama_batch_ext_add(batch: BatchExt, seq_id: SeqId): CInt
+
+  // Add an input token to the batch, with a specified token ID or token embedding
+  def llama_batch_ext_add_token(batch: BatchExt, seq_id: SeqId, id: Token): CInt
+  def llama_batch_ext_add_embd(batch: BatchExt, seq_id: SeqId, embd: Embd): CInt
+
+  // Add the token at index idx in the batch to another sequence id. The position will stays the same.
+  // Note: this should be called before other _set() functions
+  def llama_batch_ext_add_seq(batch: BatchExt, idx: CInt, seq_id: SeqId): CBool
+
+  // Set the token embedding for the token at index idx in the batch
+  // use it after llama_batch_ext_add_token() to have an entry with both a token id and an embedding
+  def llama_batch_ext_set_embd_token(
+      batch: BatchExt,
+      idx: CInt,
+      embd: Embd
+  ): CBool
+
+  // Set the "state" embedding for the token at index idx in the batch
+  // "state" here means extra hidden state carried over from a previous stage, e.g.:
+  //   - MTP: state from N layers of the target model
+  //   - Qwen3 VL (deepstack): state from N layers of the vision encoder
+  //   - LiliCorr: context embeddings for the transformers
+  // Returns false if the context does not take a state embedding (MTP and LiliCorr contexts do)
+  def llama_batch_ext_set_embd_state(
+      batch: BatchExt,
+      idx: CInt,
+      embd: Embd
+  ): CBool
+
+  // Add an entry whose embedding is row `row` of the layer input device buffer of ctx_other.
+  // All entries of the batch must be of this kind. Positions are set with llama_batch_ext_set_pos(), n_pos_per_embd of them.
+  // Returns the batch index (>= 0), or the llama_batch_ext_add() error codes.
+  def llama_batch_ext_add_embd_row(
+      batch: BatchExt,
+      seq_id: SeqId,
+      row: CInt
+  ): CBool
+
+  // The state of entry idx is row `row` of the h_nextn device buffer of the context set with llama_set_ctx_state_src().
+  // All entries of a batch have a state row, or none.
+  def llama_batch_ext_set_embd_state_row(
+      batch: BatchExt,
+      idx: CInt,
+      row: CInt
+  ): CBool
+
+  // Set if output embeddings should be available for the token at index idx in the batch
+  // Note: for now, this is equivalent to setting the output logits
+  def llama_batch_ext_set_output_embd(
+      batch: BatchExt,
+      idx: CInt,
+      value: CBool
+  ): CBool
+
+  // Set output logits for the token at index idx in the batch
+  // Note: for now, this is equivalent to setting the output embd
+  def llama_batch_ext_set_output_logits(
+      batch: BatchExt,
+      idx: CInt,
+      value: CBool
+  ): CBool
+
+  // Set custom position for the token at index idx in the batch
+  // For M-RoPE models:
+  //     - Embedding tokens must have n_pos_per_embd positions per token, in order [t, y, x, z]; t is also the KV cache position
+  //     - Text token only requires one single position per token
+  def llama_batch_ext_set_pos(batch: BatchExt, idx: CInt, pos: Ptr[Pos]): CBool
+
+  // Return values are the same as llama_decode()
+  def llama_process(ctx: Ctx, `type`: ProcessType, batch: BatchExt): CInt
 
   // Set the number of threads used for decoding
   // n_threads is the number of threads used for generation (single token)
