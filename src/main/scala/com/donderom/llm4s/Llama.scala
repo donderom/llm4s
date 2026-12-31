@@ -355,12 +355,12 @@ object Llama:
       kv_overrides: Ptr[ModelKvOverride],
 
       // Keep the booleans together to avoid misalignment during copy-by-value
-      vocab_only: CBool,      // only load the vocabulary, no weights
-      check_tensors: CBool,   // validate model tensor data
+      vocab_only: CBool, // only load the vocabulary, no weights
+      check_tensors: CBool, // validate model tensor data
       use_extra_bufts: CBool, // use extra buffer types (used for weight repacking)
-      no_host: CBool,         // bypass host buffer allowing extra buffers to be used
-      no_alloc: CBool,        // only load metadata and simulate memory allocations
-      load_mtp: CBool         // whether to load MTP layers
+      no_host: CBool, // bypass host buffer allowing extra buffers to be used
+      no_alloc: CBool, // only load metadata and simulate memory allocations
+      load_mtp: CBool // whether to load MTP layers
   ) derives Struct
 
   final case class SamplerSeqConfig(
@@ -451,29 +451,29 @@ object Llama:
   )
 
   final case class ContextParams(
-      n_ctx: CInt,                 // text context, 0 = from model
-      n_batch: CInt,               // logical maximum batch size that can be submitted to llama_decode
-      n_ubatch: CInt,              // physical maximum batch size
-      n_seq_max: CInt,             // max number of sequences (i.e. distinct states for recurrent models)
-      n_rs_seq: CInt,              // number of recurrent-state snapshots per seq for rollback (0 = no rollback) [EXPERIMENTAL]
-      n_outputs_max: CInt,         // max outputs in a ubatch (0 = n_batch)
+      n_ctx: CInt, // text context, 0 = from model
+      n_batch: CInt, // logical maximum batch size that can be submitted to llama_decode
+      n_ubatch: CInt, // physical maximum batch size
+      n_seq_max: CInt, // max number of sequences (i.e. distinct states for recurrent models)
+      n_rs_seq: CInt, // number of recurrent-state snapshots per seq for rollback (0 = no rollback) [EXPERIMENTAL]
+      n_outputs_max: CInt, // max outputs in a ubatch (0 = n_batch)
       n_outputs_max_per_seq: CInt, // max outputs in a ubatch (0 = n_batch)
-      n_threads: CInt,             // number of threads to use for generation
-      n_threads_batch: CInt,       // number of threads to use for batch processing
+      n_threads: CInt, // number of threads to use for generation
+      n_threads_batch: CInt, // number of threads to use for batch processing
 
-      ctx_type: ContextType,                    // set the context type (e.g. MTP)
-      rope_scaling_type: RopeScalingType,       // RoPE scaling type, from `enum llama_rope_scaling_type`
-      pooling_type: PoolingType,                // whether to pool (sum) embedding results by sequence id
-      attention_type: AttentionType,            // attention type to use for embeddings
+      ctx_type: ContextType, // set the context type (e.g. MTP)
+      rope_scaling_type: RopeScalingType, // RoPE scaling type, from `enum llama_rope_scaling_type`
+      pooling_type: PoolingType, // whether to pool (sum) embedding results by sequence id
+      attention_type: AttentionType, // attention type to use for embeddings
       flash_attention_type: FlashAttentionType, // when to enable Flash Attention
 
-      rope_freq_base: CFloat,   // RoPE base frequency, 0 = from model
-      rope_freq_scale: CFloat,  // RoPE frequency scaling factor, 0 = from model
-      yarn_ext_factor: CFloat,  // YaRN extrapolation mix factor, negative = from model
+      rope_freq_base: CFloat, // RoPE base frequency, 0 = from model
+      rope_freq_scale: CFloat, // RoPE frequency scaling factor, 0 = from model
+      yarn_ext_factor: CFloat, // YaRN extrapolation mix factor, negative = from model
       yarn_attn_factor: CFloat, // YaRN magnitude scaling factor
-      yarn_beta_fast: CFloat,   // YaRN low correction dim
-      yarn_beta_slow: CFloat,   // YaRN high correction dim
-      yarn_orig_ctx: CInt,      // YaRN original context size
+      yarn_beta_fast: CFloat, // YaRN low correction dim
+      yarn_beta_slow: CFloat, // YaRN high correction dim
+      yarn_orig_ctx: CInt, // YaRN original context size
 
       // Callbacks are not supported yet
       cb_eval: Ptr[Any],
@@ -483,7 +483,7 @@ object Llama:
       type_k: GgmlType,
       type_v: GgmlType,
 
-      moe_cache_size: SizeT,       // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
+      moe_cache_size: SizeT, // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
       moe_cache_cpu_share: CFloat, // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
 
       // Callbacks are not supported yet
@@ -491,10 +491,10 @@ object Llama:
       abort_callback_data: Ptr[Any],
 
       // Booleans
-      embeddings: CBool,  // if true, extract embeddings (together with logits)
+      embeddings: CBool, // if true, extract embeddings (together with logits)
       offload_kqv: CBool, // offload the KQV ops (including the KV cache) to GPU
-      no_perf: CBool,     // measure performance timings
-      op_offload: CBool,  // offload host tensor operations to device
+      no_perf: CBool, // measure performance timings
+      op_offload: CBool, // offload host tensor operations to device
       // use full-size SWA cache (https://github.com/ggml-org/llama.cpp/pull/13194#issuecomment-2868343055)
       // NOTE: setting to false when n_seq_max > 1 can cause bad performance in some cases
       //       ref: https://github.com/ggml-org/llama.cpp/pull/13845#issuecomment-2924800573
@@ -524,21 +524,21 @@ object Llama:
   )
 
   final case class ModelQuantizeParams(
-      nthread: CInt,                          // number of threads to use for quantizing, if <=0 will use std::thread::hardware_concurrency()
-      ftype: Ftype,                           // quantize to this llama_ftype
-      output_tensor_type: GgmlType,           // output tensor type
-      token_embedding_type: GgmlType,         // token embeddings tensor type
-      allow_requantize: CBool,                // allow quantizing non-f32/f16 tensors
-      quantize_output_tensor: CBool,          // quantize output.weight
-      only_copy: CBool,                       // only copy tensors - ftype, allow_requantize and quantize_output_tensor are ignored
-      pure: CBool,                            // quantize all tensors to the default type
-      keep_split: CBool,                      // quantize to the same number of shards
-      dry_run: CBool,                         // calculate and show the final quantization size without performing quantization
-      imatrix: Ptr[ModelImatrixData],         // pointer to importance matrix data
-      kv_overrides: Ptr[ModelKvOverride],     // pointer to kv overrides
+      nthread: CInt, // number of threads to use for quantizing, if <=0 will use std::thread::hardware_concurrency()
+      ftype: Ftype, // quantize to this llama_ftype
+      output_tensor_type: GgmlType, // output tensor type
+      token_embedding_type: GgmlType, // token embeddings tensor type
+      allow_requantize: CBool, // allow quantizing non-f32/f16 tensors
+      quantize_output_tensor: CBool, // quantize output.weight
+      only_copy: CBool, // only copy tensors - ftype, allow_requantize and quantize_output_tensor are ignored
+      pure: CBool, // quantize all tensors to the default type
+      keep_split: CBool, // quantize to the same number of shards
+      dry_run: CBool, // calculate and show the final quantization size without performing quantization
+      imatrix: Ptr[ModelImatrixData], // pointer to importance matrix data
+      kv_overrides: Ptr[ModelKvOverride], // pointer to kv overrides
       tt_overrides: Ptr[ModelTensorOverride], // pointer to tensor overrides
-      prune_layers: Ptr[CInt],                // pointer to layer indices to prune
-      max_buf_size: SizeT                     // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
+      prune_layers: Ptr[CInt], // pointer to layer indices to prune
+      max_buf_size: SizeT // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
   ) derives Struct
 
   enum NumaStrategy:
