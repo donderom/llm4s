@@ -508,9 +508,15 @@ object Llama:
       // data type for KV cache [EXPERIMENTAL]
       type_k: GgmlType,
       type_v: GgmlType,
+      type_act: GgmlType, // data type for activations: GGML_TYPE_F32, or GGML_TYPE_BF16 where the model and the devices support it (else F32) [EXPERIMENTAL]
 
       moe_cache_size: SizeT, // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
       moe_cache_cpu_share: CFloat, // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+      moe_cache_host_size: SizeT, // host RAM tier in bytes between the device cache and the model files, 0 = disabled [EXPERIMENTAL]
+
+      // directory for a file that holds the K/V of the sparse attention layers, mapped to host memory, nullptr = off
+      // Linux and macOS only [EXPERIMENTAL]
+      kv_offload_dir: Ptr[CChar],
 
       // Callbacks are not supported yet
       abort_callback: Ptr[Any],
@@ -542,12 +548,19 @@ object Llama:
   ) derives Struct
 
   final case class ModelTensorOverride(pattern: Ptr[CChar], `type`: GgmlType)
+      derives Struct
 
   final case class ModelImatrixData(
       name: Ptr[CChar],
       data: Ptr[CFloat],
       size: SizeT
-  )
+  ) derives Struct
+
+  final case class ModelProbeData(
+      name: Ptr[CChar],
+      `type`: GgmlType,
+      dkl: CDouble
+  ) derives Struct
 
   final case class ModelQuantizeParams(
       nthread: CInt, // number of threads to use for quantizing, if <=0 will use std::thread::hardware_concurrency()
@@ -573,7 +586,8 @@ object Llama:
       state_file: Ptr[CChar], // pointer to bpw state file
       target_exclude: Ptr[GgmlType], // pointer to excluded GGML_TYPEs
       abort_callback: Ptr[Any], // callback to abort quantization,
-      abort_callback_data: Ptr[Any] // pointer to user data for abort_callback
+      abort_callback_data: Ptr[Any], // pointer to user data for abort_callback
+      dkl_probes: Ptr[ModelProbeData] // pointer to delta-KL
   ) derives Struct
 
   enum NumaStrategy:
@@ -671,6 +685,7 @@ trait Llama derives FSet:
   def llama_model_n_embd(model: Model): CInt
   def llama_model_n_embd_inp(model: Model): CInt
   def llama_model_n_embd_out(model: Model): CInt
+  def llama_model_n_embd_nextn(model: Model): CInt
   def llama_model_n_layer(model: Model): CInt
   def llama_model_n_layer_nextn(model: Model): CInt
   def llama_model_n_layer_swa(model: Model): CInt
@@ -1160,7 +1175,7 @@ trait Llama derives FSet:
   def llama_supports_embd_row(ctx: Ctx): CBool
 
   // Write the unmasked h_nextn rows (see llama_set_embeddings_nextn) of each decode to a device buffer
-  // [n_embd_out, n_batch + n_seq_max] instead of host memory: row r < n_batch is the token at batch index r of the last decode,
+  // [n_embd_nextn, n_batch + n_seq_max] instead of host memory: row r < n_batch is the token at batch index r of the last decode,
   // row n_batch + s is free for the caller, e.g. for seq s (see llama_set_embeddings_nextn_rows()).
   // Returns false if the buffer cannot be used, the rows are then extracted to host memory.
   def llama_set_embeddings_nextn_dev(ctx: Ctx, value: CBool): CBool
